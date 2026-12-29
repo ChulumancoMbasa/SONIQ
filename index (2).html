@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SONIQ</title>
+<meta name="claude:search" content="SONIQ is a dark, mobile-friendly music creation workspace. A person writes a prompt, gets an editable musical blueprint, plans up to 48 alternative concepts, previews an uploaded audio file and saves projects. Audio generation is not connected.">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#14101f;--s:#1f1930;--l:#3a3153;--t:#f1edfa;--m:#aaa1c0;--a:#ffb454;--c:#62e0d0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font:16px/1.5 Figtree,system-ui,sans-serif}
+h1,h2,h3,.logo{font-family:Syne,system-ui,sans-serif;line-height:1.1}
+h1{font-size:clamp(2rem,8vw,3.8rem);margin:24px 0 8px}
+header,main{max-width:900px;margin:auto;padding:12px 16px}
+.logo{font-size:1.4rem;font-weight:800}
+nav{display:flex;gap:4px;overflow-x:auto;margin-top:8px}
+nav a{color:var(--m);text-decoration:none;padding:6px 10px;white-space:nowrap;border-bottom:2px solid transparent}
+nav a[aria-current]{color:var(--t);border-color:var(--a)}
+textarea,input,select{width:100%;background:var(--s);color:var(--t);border:1px solid var(--l);border-radius:12px;padding:12px;font:inherit}
+textarea{min-height:130px;font-size:1.1rem}
+button{background:var(--s);color:var(--t);border:1px solid var(--l);border-radius:99px;padding:8px 14px;font:inherit;cursor:pointer}
+button.p{background:var(--a);color:#1c1204;border:0;font-weight:600}
+button[aria-pressed=true]{border-color:var(--c);color:var(--c)}
+:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
+.box{background:var(--s);border-radius:14px;padding:14px;margin:10px 0}
+.m{color:var(--m)}.warn{color:var(--a)}
+.bars{display:flex;gap:3px;height:36px;align-items:flex-end;margin:12px 0}
+.bars i{flex:1;background:var(--c);opacity:.5;border-radius:2px}
+details{border-top:1px solid var(--l);padding:10px 0}summary{cursor:pointer}
+canvas,audio{width:100%}
+button{min-height:44px}h1,h3,p{overflow-wrap:anywhere}
+@media(max-width:700px){nav{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--s);margin:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px))}nav a{padding:10px}main{padding-bottom:90px}h1{font-size:2rem}}
+label{display:block;margin:8px 0}
+</style>
+</head>
+<body>
+<header><div class="logo">SONIQ</div><nav id="nav"></nav></header>
+<main id="main"></main>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+const S={prompt:'',type:'Instrumentals',count:6,mode:'Creative',len:10,bpm:'',key:'',upload:null};
+const conn=()=>load('sq-conn',{url:'',key:''});
+async function api(path,opt={}){const c=conn();const r=await fetch(c.url+path,{...opt,headers:{'Content-Type':'application/json','X-Soniq-Key':c.key}});if(!r.ok)throw Error(r.status==401?'Wrong access key':'Server answered '+r.status);return r}
+let running=false;
+async function make(prompt,el){if(running){el.textContent='A generation is already running.';return}running=true;
+ const say=t=>el.innerHTML=note(esc(t));
+ try{say('Sending job');const{id}=await(await api('/jobs',{method:'POST',body:JSON.stringify({prompt:prompt.slice(0,1000),seconds:S.len})})).json();let j,miss=0;
+  do{await new Promise(r=>setTimeout(r,2000));try{j=await(await api('/jobs/'+id)).json();miss=0;say('Status: '+j.status)}catch(e){if(++miss>30)throw e;say('Reconnecting')}}while(!j||j.status=='queued'||j.status=='processing');
+  if(j.status!='completed')throw Error(j.error||'Generation failed');
+  const u=URL.createObjectURL(await(await api('/jobs/'+id+'/audio')).blob());el.innerHTML=`<audio controls src="${u}"></audio><p><a style="color:var(--c)" href="${u}" download="soniq-${id.slice(0,8)}.wav">Download WAV</a></p>`}
+ catch(e){say('No audio: '+e.message)}finally{running=false}}
+const pages={home:'Home',explore:'Explore',reimagine:'RE:IMAGINE',studio:'Studio',dna:'Producer DNA',atlas:'Sound Atlas',unheard:'UNHEARD',library:'My Library',project:'Project',account:'Connection',help:'Help'};
+const types=['Samples','Loops','Instrumentals','Melodies','Drums','Basslines','Textures','Sound Effects','Stems','MIDI'];
+const ideas=['Dark psychedelic alternative R&B with warm analogue bass and unfamiliar harmony','Vintage Japanese jazz chords over melodic trap drums','West African bell patterns with glassy futuristic synths','Weightless cinematic ambient with tape-worn strings','A dusty soul loop in a minor key, slow and heavy'];
+const note=t=>`<p class="warn">${t}</p>`,btn=(a,v,t,on)=>`<button data-a="${a}" data-v="${esc(v)}"${on===undefined?'':` aria-pressed="${on}"`}>${t||esc(v)}</button>`;
+function compile(p){
+ const has=list=>list.filter(w=>p.toLowerCase().includes(w.toLowerCase())).join(', ');
+ const bpm=S.bpm||(p.match(/(\d{2,3})\s*bpm/i)||[])[1];
+ return {Genre:has(['R&B','trap','jazz','soul','ambient','house','drill','afro','cinematic','psychedelic','lo-fi','techno','hip hop'])||'Open (assumed)',
+ Mood:has(['dark','warm','emotional','beautiful','weightless','heavy','dreamy','aggressive','sad','happy'])||'Open (assumed)',
+ Sound:has(['analogue','bass','percussion','strings','synth','drums','piano','guitar','tape','bell','vocal'])||'Producer’s choice (assumed)',
+ Tempo:bpm?bpm+' BPM':/slow/i.test(p)?'70–90 BPM (assumed)':'80–140 BPM (assumed)',
+ Key:S.key||'Not specified',Output:S.type,Deviation:S.mode}}
+const fam={'Atmospheric Reconstruction':'Weightless,Afterglow,Dream Architecture,Cloud Chamber,Celestial Drift,Ghost Frequencies,Slow Motion Universe,Infinite Room','Dark and Psychological':'Black Velvet,Subconscious,Obsidian,Beautiful Decay,Nocturnal Theory,Pressure System,The Hollow,Dark Matter','Organic and Cultural Mutation':'Earth Frequency,Ancient Future,Polyrhythm Garden,Desert Bloom,Ancestral Circuit,Human Geometry,Ritual Motion,Global Collision','Futuristic and Synthetic':'Neural Bloom,Chrome Dreams,Synthetic Organism,Quantum Bounce,Digital Mirage,Zero Gravity,Future Relic,Machine Poetry','Experimental Reconstruction':'Broken Symmetry,Fractured Harmony,Elastic Time,Reverse Gravity,Unstable Beauty,Sonic Origami,Frequency Sculpture,Beautiful Accident','Hybrid and Unexpected':'Velvet Machine,Astral Percussion,Liquid Architecture,Vintage Tomorrow,Emotional Machinery,Colour Theory,Parallel Universe,Unknown Language'};
+const lead=['bowed vibraphone','detuned electric piano','muted trumpet','granular guitar','kalimba','analogue poly synth','prepared piano','bass clarinet'],low=['sine sub','fretless bass','FM bass','tuba drone','tape-saturated 808','upright bass','modular pulse'],harm=['Dorian vamp','chromatic mediants','suspended drones','Phrygian dominant','quartal stacks','borrowed minor iv','whole-tone drift','pedal-point shifts','Lydian lift','sparse two-chord loop','contrary-motion voicings'],groove=['half-time swing','3:2 polyrhythm','broken beat','pulse with no kick','late-snare pocket','5/4 cycle','shuffled percussion','straight four','stuttered triplets','free time into grid','displaced downbeat','layered hand drums','skeletal two-step'],form=['slow bloom','drop-first','call and response','A–B–A with a false ending','continuous evolution'],shape=['rising fragments','long held notes','repeating three-note cell','wide leaps','descending answer','ornamented phrase'];
+const concepts=Object.entries(fam).flatMap(([f,n])=>n.split(',').map(x=>[f,x])).map(([f,n],i)=>({f,n,d:`${lead[i%8]} with ${low[i%7]}. Melody: ${shape[i%6]}. Harmony: ${harm[i%11]}. Rhythm: ${groove[i%13]}. Form: ${form[i%5]}.`}));
+const projects=()=>load('sq-projects',[]),favs=()=>load('sq-favs',[]);
+function blueprint(){const b=compile(S.prompt);return `<div class="box"><h3>SONIQ understands your vision</h3><p class="m">Keyword interpretation. No AI model is connected. Edit any line.</p>${Object.entries(b).map(([k,v])=>`<label>${k}<input class="bp" data-k="${k}" value="${esc(v)}"></label>`).join('')}<div class="row"><button class="p" data-a="saveproj">Save project</button><button data-a="go" data-v="reimagine">Plan alternatives</button><span id="msg" role="status"></span></div><div id="player">${conn().url?'<button class="p" data-a="audio">Create audio</button>':note('No audio was generated. Add a GPU server under Connection.')}</div></div>`}
+function explorer(){const fv=favs();return `<h2>${S.count} alternative concepts</h2><p class="m">Planned blueprints only. BPM, key, duration, waveform, playback and download appear once real audio exists.</p>`+Object.keys(fam).map(f=>{const l=concepts.slice(0,S.count).filter(c=>c.f==f);return l.length?`<details${f.startsWith('Atm')?' open':''}><summary>${f} (${l.length})</summary><div class="row">${btn('favfam',f,'Favourite family')}</div>${l.map(c=>`<div class="box"><h3>${c.n}</h3><p class="m">${c.d}</p><div>Status: not generated</div><div class="row">${btn('fav',c.n,'Favourite',fv.includes(c.n))}${btn('refine',c.n,'Refine as prompt')}${conn().url?btn('one',c.n,'Create from text'):''}</div></div>`).join('')}</details>`:''}).join('')}
+const list=(a,x)=>a.map(([t,d,p])=>`<div class="box"><h3>${t}</h3><p class="m">${d}</p>${btn('use',p,x||'Add to prompt')}</div>`).join('');
+const views={
+home:()=>`<h1>One prompt.<br>An entire musical universe.</h1><p class="m">Your imagination. Engineered into sound.</p><div class="bars">${Array.from({length:40},(_,i)=>`<i style="height:${20+Math.abs(Math.sin(i*.7)*Math.cos(i*.23))*80}%"></i>`).join('')}</div>
+<textarea id="prompt" aria-label="Sound description" placeholder="Describe the sound living in your imagination...">${esc(S.prompt)}</textarea>
+<div class="row"><button class="p" data-a="generate">Generate</button><button data-a="random">Random inspiration</button><button data-a="clear">Clear</button></div>
+<div class="row">${types.map(t=>btn('type',t,'Generate '+t.toLowerCase().replace('midi','MIDI'),S.type==t)).join('')}${btn('go','reimagine','RE:IMAGINE')}${btn('go','explore','Explore sounds')}</div>
+<details><summary>Advanced settings</summary><label>Length in seconds (1–47)<input id="len" type="number" min="1" max="47" value="${S.len}"></label><label>BPM<input id="bpm" type="number" min="40" max="240" value="${S.bpm}"></label><label>Key<input id="key" value="${esc(S.key)}" placeholder="e.g. F minor"></label><label>Number of outputs<select id="count">${[1,6,12,24,48].map(n=>`<option${n==S.count?' selected':''}>${n}</option>`).join('')}</select></label></details>
+<div id="out"></div>${load('sq-recent',[]).length?'<h2>Recent prompts</h2>'+load('sq-recent',[]).map(p=>`<div class="row">${btn('use',p)}</div>`).join(''):''}
+<h2>Creative directions to try</h2>${ideas.slice(0,3).map(p=>`<div class="row">${btn('use',p)}</div>`).join('')}`,
+explore:()=>`<h1>Explore</h1>${list(ideas.map((p,i)=>[['Velvet dusk','Tokyo after trap','Bells and glass','Orbital strings','Dust and weight'][i],p,p]),'Use prompt')}`,
+reimagine:()=>`<h1>RE:IMAGINE</h1><p>Upload. Understand. Reconstruct. Reinvent.</p><label><input type="checkbox" id="perm" style="width:auto"> I have permission to upload and process this audio</label><div class="box" id="drop">Drop a file here, or choose one (WAV, MP3, FLAC, AIFF, M4A). It stays in your browser.<input type="file" id="file" accept=".wav,.mp3,.flac,.aif,.aiff,.m4a,audio/*"></div><div id="info"></div>
+<p>Vocals</p><select aria-label="Vocal option"><option>Remove all vocals</option><option>Remove lead vocals only</option><option>Instrumental extraction</option><option>Custom stem separation</option></select>
+<p>Keep recognisable</p><div class="row">${['Mood','Texture','Instrumentation','Energy','Rhythm','Harmony','Melodic character','Production'].map(x=>btn('toggle',x,x,false)).join('')}</div>
+<p class="m">Unselected attributes are free to change.</p><p>Direction</p><div class="row">${['Faithful','Creative','Experimental','Uncharted'].map(x=>btn('mode',x,x,S.mode==x)).join('')}</div><div class="row">${[6,12,24,48].map(n=>btn('count',n,n+' alternatives',S.count==n)).join('')}</div>
+${note('Audio analysis and vocal separation are not built yet. Your upload stays on this device and does not influence any concept. With a GPU server connected, each concept can be generated from its text alone.')}${explorer()}`,
+studio:()=>`<h1>Studio</h1><p class="m">Each companion writes a starting prompt. Audio tools need a connected model.</p>${list([['Melody companion','A melody that complements your track.','Create a melody that complements my loop'],['Drum companion','Drums that fit its groove.','Create drums that complement this melody without overpowering it'],['Bass companion','A bassline for its harmony and rhythm.','Create a bassline that works with these drums and melody'],['Harmony assistant','Chords and layers.','Create a chord progression with warm harmonic layers'],['Texture laboratory','Pads, transitions, effects.','Create evolving pads and transition textures'],['Arrangement assistant','Intros, bridges, outros.','Extend this loop into an arrangement with intro, bridge and outro']],'Start this')}${note('Tempo, key, stem and MIDI transformations are unavailable.')}`,
+dna:()=>`<h1>Producer DNA</h1><p class="m">Weights describe musical traits, never copied recordings.</p>${[['Psychedelic alternative R&B',30],['Vintage Japanese jazz',25],['Modern melodic trap',25],['West African percussion',20]].map(([n,w])=>`<label>${n}: <output>${w}</output><input type="range" class="dna" data-n="${n}" value="${w}"></label>`).join('')}<button class="p" data-a="blend">Use this blend</button>`,
+atlas:()=>`<h1>Sound Atlas</h1>${list([['Kora','A 21-string harp-lute of the Mandé peoples of West Africa, long carried by hereditary jeli musicians.','with interlocking kora-like plucked figures'],['Gamelan','Tuned percussion ensembles of Java and Bali, with their own tunings and ceremonial roles.','with layered metallophone cycles inspired by gamelan'],['Tape echo','Delay made with a loop of magnetic tape; repeats darken and wobble.','with degrading tape echo'],['Dub','A Jamaican studio practice from the late 1960s that treats the mixing desk as an instrument.','with dub-style drop-outs and spring reverb']])}`,
+unheard:()=>`<h1>UNHEARD</h1><p>How far from your idea should SONIQ travel?</p><div class="row">${['Close to Vision','Creative','Experimental','Uncharted'].map(x=>btn('mode',x,x,S.mode==x)).join('')}</div>${list([['Organic meets synthetic','Hand percussion against designed synthesis.','Organic percussion with futuristic synthesis'],['Old harmony, new pulse','Jazz voicings on electronic rhythm.','Vintage jazz harmony with contemporary electronic rhythm']],'Use prompt')}`,
+library:()=>{const p=projects();return `<h1>My Library</h1><p class="m">Saved in this browser only.</p><input id="search" placeholder="Search projects" aria-label="Search projects">${p.length?p.map(x=>`<div class="box item"><h3>${esc(x.name)}</h3><p class="m">${esc(x.bp.Output||'')}</p><div class="row">${btn('open',x.id,'Open')}${btn('del',x.id,'Delete')}</div></div>`).join(''):'<p>No projects yet. Write a prompt on Home and save it.</p>'}<h2>Favourite concepts</h2><p>${favs().map(esc).join(', ')||'None yet.'}</p>`},
+project:()=>{const x=projects().find(p=>p.id==S.open);return x?`<h1>Project</h1><label>Name<input id="pname" value="${esc(x.name)}"></label><p>${esc(x.prompt)}</p>${Object.entries(x.bp).map(([k,v])=>`<p><b>${k}:</b> ${esc(v)}</p>`).join('')}<div class="row">${btn('use',x.prompt,'Reopen prompt')}</div>`:`<h1>Project</h1><p>Open a project from My Library.</p>${btn('go','library','Go to My Library')}`},
+account:()=>`<h1>Connection</h1><p>Link your own GPU server to create audio. Email sign-in is not built.</p><label>Server address<input id="url" type="url" placeholder="https://your-server.modal.run" value="${esc(conn().url)}"></label><label>Access key<input id="key2" type="password" value="${esc(conn().key)}"></label><div class="row"><button class="p" data-a="connect">Save and test</button><button data-a="wipe">Delete saved projects</button></div><div id="cs" role="status"></div>`,
+help:()=>`<h1>Help</h1>${[['What works now?','Prompt interpretation by keyword, concept blueprints, local audio preview and waveform, and projects saved in this browser.'],['What needs connecting?','Generation needs your GPU server. Sign-in, audio analysis, stem separation and MIDI are not built.'],['Where do models plug in?','At the Generate action (a job API) and the upload step (storage and analysis workers).'],['What does it cost?','SONIQ is designed to be free, with no credits or paid exports.']].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}`};
+function render(){const r=views[location.hash.slice(1)]?location.hash.slice(1):'home';$('#nav').innerHTML=Object.entries(pages).map(([k,v])=>`<a href="#${k}"${k==r?' aria-current="page"':''}>${v}</a>`).join('');$('#main').innerHTML=views[r]();if(r=='reimagine')showFile()}
+const go=r=>{if(location.hash=='#'+r)render();else location.hash=r};
+function showFile(){const u=S.upload;if(!u)return;$('#info').innerHTML=`<div class="box"><b>${esc(u.name)}</b><p class="m">${u.info}</p><canvas id="wave" width="600" height="80"></canvas><audio controls src="${u.url}"></audio></div>`;if(u.peaks){const g=$('#wave').getContext('2d');g.fillStyle='#62e0d0';u.peaks.forEach((p,i)=>g.fillRect(i*4,40-p*38,3,p*76+1))}else $('#wave').remove()}
+async function take(f){if(!f)return;if(!$('#perm').checked){$('#info').innerHTML=note('Tick the permission box, then choose the file again.');$('#file').value='';return}
+ const u={name:f.name,url:URL.createObjectURL(f),info:(f.size/1048576).toFixed(1)+' MB'};S.upload=u;
+ try{const C=new AudioContext(),b=await C.decodeAudioData(await f.arrayBuffer()),d=b.getChannelData(0),n=Math.floor(d.length/150);u.peaks=Array.from({length:150},(_,i)=>{let m=0;for(let j=i*n;j<(i+1)*n;j+=20)m=Math.max(m,Math.abs(d[j]));return m});u.info+=`, ${Math.floor(b.duration/60)}:${String(Math.floor(b.duration%60)).padStart(2,'0')}, ${b.numberOfChannels} channel(s). Loaded locally.`;C.close()}catch(e){u.info+='. This browser could not decode a waveform.'}
+ if($('#info'))showFile()}
+addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,v=b.dataset.v;
+ if(a=='go')go(v);
+ if(a=='audio')make(S.prompt+'. '+[...document.querySelectorAll('.bp')].filter(i=>['Genre','Mood','Sound','Tempo','Key'].includes(i.dataset.k)&&!/assumed|Not specified/.test(i.value)).map(i=>i.value).join(', '),$('#player'));
+ if(a=='one')make(v+': '+concepts.find(c=>c.n==v).d,b.parentNode.previousElementSibling);
+ if(a=='connect'){save('sq-conn',{url:$('#url').value.trim().replace(/\/+$/,''),key:$('#key2').value});$('#cs').textContent='Testing';api('/health').then(r=>r.json()).then(h=>$('#cs').textContent=h.gpu?'Connected. GPU ready.':'Connected, but the server reports no GPU.').catch(e=>$('#cs').textContent='Could not connect: '+e.message+'. The claude.ai preview blocks outside servers; use your own web host.')}
+ if(a=='type'){S.type=v;render()}
+ if(a=='mode'){S.mode=v;b.parentNode.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x==b))}
+ if(a=='count'){S.count=+v;render()}
+ if(a=='toggle')b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!='true');
+ if(a=='random'){S.prompt=ideas[Math.random()*ideas.length|0];render()}
+ if(a=='clear'){S.prompt='';render()}
+ if(a=='use'){S.prompt=v;go('home')}
+ if(a=='refine'){S.prompt=v+': '+concepts.find(c=>c.n==v).d;go('home')}
+ if(a=='generate'){if(!S.prompt.trim()){$('#out').innerHTML=note('Describe a sound first.');return}save('sq-recent',[S.prompt,...load('sq-recent',[]).filter(p=>p!=S.prompt)].slice(0,4));$('#out').innerHTML=blueprint()}
+ if(a=='saveproj'){const bp={};document.querySelectorAll('.bp').forEach(i=>bp[i.dataset.k]=i.value);const ok=save('sq-projects',[{id:String(Date.now()),name:S.prompt.slice(0,40),prompt:S.prompt,bp},...projects()]);$('#msg').textContent=ok?'Project saved':'This browser blocked saving'}
+ if(a=='fav'){const f=favs(),on=!f.includes(v);save('sq-favs',on?[...f,v]:f.filter(x=>x!=v));b.setAttribute('aria-pressed',on)}
+ if(a=='favfam'){const n=fam[v].split(',').slice(0,8);save('sq-favs',[...new Set([...favs(),...n])]);b.parentNode.parentNode.querySelectorAll('[data-a=fav]').forEach(x=>x.setAttribute('aria-pressed',true))}
+ if(a=='blend'){S.prompt='Blend: '+[...document.querySelectorAll('.dna')].filter(i=>+i.value).map(i=>i.dataset.n+' '+i.value+'%').join(', ');go('home')}
+ if(a=='open'){S.open=v;go('project')}
+ if(a=='del'||a=='wipe'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete';return}if(a=='del')save('sq-projects',projects().filter(p=>p.id!=v));else['sq-projects','sq-favs','sq-recent'].forEach(k=>save(k,[]));render()}
+});
+addEventListener('input',e=>{const t=e.target;if(t.id=='prompt')S.prompt=t.value;if(t.id=='len')S.len=Math.min(47,Math.max(1,+t.value||10));if(t.id=='bpm')S.bpm=t.value;if(t.id=='key')S.key=t.value;if(t.classList.contains('dna'))t.previousElementSibling.textContent=t.value;if(t.id=='search')document.querySelectorAll('.item').forEach(x=>x.hidden=!x.textContent.toLowerCase().includes(t.value.toLowerCase()));if(t.id=='pname')save('sq-projects',projects().map(p=>p.id==S.open?{...p,name:t.value}:p))});
+addEventListener('change',e=>{if(e.target.id=='count')S.count=+e.target.value;if(e.target.id=='file')take(e.target.files[0])});
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();if($('#drop'))take(e.dataTransfer.files[0])});
+addEventListener('hashchange',()=>{render();scrollTo(0,0)});
+render();
+</script>
+</body>
+</html>
